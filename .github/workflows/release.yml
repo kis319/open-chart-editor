@@ -1,0 +1,67 @@
+# Windows と Mac のインストーラーを作って、GitHub Releases に下書きとして置く。
+# 動かし方：バージョンを上げてタグ（例 v0.2.0）を push する。または Actions 画面から手動で実行する。
+# Mac は Apple Silicon・Intel の両方で動く1つのアプリ（universal）。署名・公証はしていない。
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+          - platform: macos-latest
+            args: "--target universal-apple-darwin"
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: タグとアプリの版が同じか確かめる
+        shell: bash
+        run: |
+          app=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          pkg=$(node -p "require('./package.json').version")
+          if [ "$app" != "$pkg" ] || { [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_NAME" != "v$app" ]; }; then
+            echo "タグ $GITHUB_REF_NAME と、アプリの版（tauri.conf.json v$app・package.json v$pkg）が合っていません。" >&2
+            exit 1
+          fi
+
+      - run: npm ci
+      - run: npm test
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "Open Chart Editor v__VERSION__"
+          releaseBody: |
+            はじめての方は「かんたんスタートガイド」（START_GUIDE.md）をご覧ください。
+            Windows：`Open.Chart.Editor_*_x64-setup.exe` を開いてインストールします（管理者権限は不要）。
+            Mac：`Open.Chart.Editor_*_universal.dmg` を開いて、アプリを「アプリケーション」へ入れます。署名していないため、初回は右クリック →「開く」で起動してください。
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
