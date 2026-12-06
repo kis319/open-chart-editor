@@ -110,6 +110,23 @@ export function playtestAudibleSeconds(mediaSeconds: number, outputLatencySecond
   return mediaSeconds - TAP_FIXED_ADVANCE_SECONDS - Math.max(0, outputLatencySeconds) - adjustMs / 1000;
 }
 
+/** オートプレイで、タップ音をこの秒数先まで予約しておく（プレビューと同じ）。 */
+export const AUTO_PLAY_SOUND_LOOKAHEAD_SECONDS = 0.12;
+
+/**
+ * 開始時刻順に並んだノーツの index 番目から、untilSeconds までに始まるノーツを取り出す。
+ * オートプレイで「今叩くノーツ」「今予約するタップ音」を順に拾うのに使う。
+ */
+export function takeDueNotes(notes: readonly PlaytestNote[], index: number, untilSeconds: number): { due: PlaytestNote[]; next: number } {
+  const due: PlaytestNote[] = [];
+  let next = index;
+  while (next < notes.length && notes[next].startSeconds <= untilSeconds) {
+    due.push(notes[next]);
+    next += 1;
+  }
+  return { due, next };
+}
+
 export function clampPlaytestAdjustMs(value: number): number {
   if (!Number.isFinite(value)) return 0;
   const stepped = Math.round(value / PLAYTEST_ADJUST_MS_STEP) * PLAYTEST_ADJUST_MS_STEP;

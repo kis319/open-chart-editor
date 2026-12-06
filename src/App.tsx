@@ -1228,7 +1228,7 @@ ${errorMessage(reason)}
           const context = tapAudioContextRef.current;
           return context ? (context.outputLatency || 0) + (context.baseLatency || 0) : 0;
         }}
-        onHitSound={() => playTapSound(0)}
+        onHitSound={playTapSound}
         onExit={() => {
           const audio = audioRef.current;
           if (audio) {

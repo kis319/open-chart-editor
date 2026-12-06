@@ -34,6 +34,12 @@ describe("key config", () => {
     expect(keyConflicts(config, 5)).toEqual([]);
   });
 
+  it("初期設定はどのレーン数でもキーが重ならず、Tab でオートプレイを切り替える", () => {
+    const config = defaultKeyConfig();
+    for (let count = 1; count <= 10; count += 1) expect(keyConflicts(config, count)).toEqual([]);
+    expect(matchShortcut(config, "playtest", press("Tab"))).toBe("playtestAuto");
+  });
+
   it("labels keys", () => {
     expect(bindingLabel({ code: "KeyZ", mod: true, shift: true })).toMatch(/^(Ctrl|⌘)\+Shift\+Z$/);
     expect(bindingLabel({ code: "Semicolon" })).toBe(";");

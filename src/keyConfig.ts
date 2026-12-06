@@ -52,6 +52,7 @@ export const SHORTCUTS: ShortcutDefinition[] = [
   { id: "playtestSpeedDown", scope: "playtest", label: "ノーツを遅く", defaults: [{ code: "ArrowDown" }] },
   { id: "playtestAdjustPlus", scope: "playtest", label: "音ズレ補正 ＋", defaults: [{ code: "ArrowRight" }] },
   { id: "playtestAdjustMinus", scope: "playtest", label: "音ズレ補正 −", defaults: [{ code: "ArrowLeft" }] },
+  { id: "playtestAuto", scope: "playtest", label: "オートプレイ ON／OFF", defaults: [{ code: "Tab" }] },
 ];
 
 export interface KeyConfig {

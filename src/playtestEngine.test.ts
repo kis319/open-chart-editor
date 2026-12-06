@@ -2,6 +2,7 @@ import { playtestLaneForCode } from "./lanes";
 import { describe, expect, it } from "vitest";
 import { ChartNote } from "./model";
 import {
+  takeDueNotes,
   GREAT_WINDOW_SECONDS,
   PLAYTEST_ADJUST_MS_DEFAULT,
   LONG_RELEASE_GRACE_SECONDS,
@@ -114,5 +115,20 @@ describe("playtest audible clock", () => {
     expect(clampPlaytestAdjustMs(999)).toBe(300);
     expect(clampPlaytestAdjustMs(-999)).toBe(-300);
     expect(clampPlaytestAdjustMs(Number.NaN)).toBe(0);
+  });
+});
+
+describe("オートプレイ", () => {
+  const note = (id: string, startSeconds: number) => ({ id, lane: 0, startSeconds, kind: "tap" as const });
+  const notes = [note("a", 1), note("b", 1), note("c", 2), note("d", 3)];
+
+  it("指定した時刻までに始まるノーツを、続きから順に取り出す", () => {
+    expect(takeDueNotes(notes, 0, 0.5)).toEqual({ due: [], next: 0 });
+    const first = takeDueNotes(notes, 0, 1);
+    expect(first.due.map((item) => item.id)).toEqual(["a", "b"]);
+    const second = takeDueNotes(notes, first.next, 2.5);
+    expect(second).toEqual({ due: [notes[2]], next: 3 });
+    expect(takeDueNotes(notes, second.next, 10)).toEqual({ due: [notes[3]], next: 4 });
+    expect(takeDueNotes(notes, 4, 10)).toEqual({ due: [], next: 4 });
   });
 });

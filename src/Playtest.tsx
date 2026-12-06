@@ -3,6 +3,7 @@ import { ChartNote, TimingSpec } from "./model";
 import { NoteColors, NoteImages, NoteSkin, loadNoteImages } from "./noteSkins";
 import { KeyConfig, bindingLabel, codeLabel, matchShortcut, playtestLaneForEvent } from "./keyConfig";
 import {
+  AUTO_PLAY_SOUND_LOOKAHEAD_SECONDS,
   GREAT_WINDOW_SECONDS,
   PLAYTEST_ADJUST_MS_DEFAULT,
   PLAYTEST_ADJUST_MS_STEP,
@@ -21,6 +22,7 @@ import {
   playtestTimingOffset,
   playtestTravelSeconds,
   shouldDrawPlaytestNote,
+  takeDueNotes,
 } from "./playtestEngine";
 
 const HEIGHT = 720;
@@ -69,6 +71,14 @@ interface Session {
   audioStarting: boolean;
   audioStartFailed: boolean;
   outputLatencySeconds: number;
+  /** オートプレイで次に叩くノーツ・次にタップ音を予約するノーツの位置。 */
+  nextAutoJudgeIndex: number;
+  nextAutoSoundIndex: number;
+  lastAutoSoundSeconds: number;
+  /** オートプレイで叩いたレーンを光らせておく時刻（曲の秒）。 */
+  autoLitUntil: number[];
+  /** このプレイで一度でもオートプレイを使ったか（結果に出す）。 */
+  autoUsed: boolean;
 }
 
 interface Props {
@@ -85,7 +95,8 @@ interface Props {
   onPrepareAudio: () => Promise<void>;
   /** 曲とタップ音を通すAudioContextの出力遅延（秒）。onPrepareAudioの後に読む。 */
   getOutputLatencySeconds: () => number;
-  onHitSound: () => void;
+  /** タップ音を鳴らす。delaySeconds は音源の再生位置から見て何秒後に鳴らすか（0 は今すぐ）。 */
+  onHitSound: (delaySeconds: number) => void;
   onExit: () => void;
 }
 
@@ -130,6 +141,10 @@ export function Playtest(props: Props) {
   const [combo, setCombo] = useState(0);
   const [maxCombo, setMaxCombo] = useState(0);
   const [counts, setCounts] = useState({ perfect: 0, great: 0, miss: 0 });
+  const [autoPlay, setAutoPlay] = useState(false);
+  const autoPlayRef = useRef(autoPlay);
+  autoPlayRef.current = autoPlay;
+  const [resultAuto, setResultAuto] = useState(false);
   const keyText = (id: string) => (props.keyConfig.shortcuts[id] ?? []).map(bindingLabel).join(" / ") || "—";
   const layout = useMemo(() => stageLayout(props.laneCount, props.keyConfig), [props.keyConfig, props.laneCount]);
   const playNotes = useMemo(
@@ -149,13 +164,13 @@ export function Playtest(props: Props) {
     feedbackTimerRef.current = window.setTimeout(() => setFeedback(undefined), 550);
   }, []);
 
-  const syncResult = useCallback((session: Session, note: PlaytestNote, judge: PlaytestJudge, deltaSeconds?: number) => {
+  const syncResult = useCallback((session: Session, note: PlaytestNote, judge: PlaytestJudge, deltaSeconds?: number, silent = false) => {
     session[judge] += 1;
     if (judge === "miss") session.combo = 0;
     else {
       session.combo += 1;
       session.maxCombo = Math.max(session.maxCombo, session.combo);
-      if (note.kind === "tap") props.onHitSound();
+      if (note.kind === "tap" && !silent) props.onHitSound(0);
     }
     setCounts({ perfect: session.perfect, great: session.great, miss: session.miss });
     setCombo(session.combo);
@@ -164,12 +179,12 @@ export function Playtest(props: Props) {
     showFeedback(judge, deltaSeconds);
   }, [props, showFeedback]);
 
-  const finishNote = useCallback((session: Session, note: PlaytestNote, judge: PlaytestJudge, deltaSeconds?: number) => {
+  const finishNote = useCallback((session: Session, note: PlaytestNote, judge: PlaytestJudge, deltaSeconds?: number, silent = false) => {
     const state = session.states.get(note.id);
     if (!state || state.status === "judged") return;
     session.states.set(note.id, { status: "judged", judge });
     session.holdingNotes.delete(note.id);
-    syncResult(session, note, judge, deltaSeconds);
+    syncResult(session, note, judge, deltaSeconds, silent);
   }, [syncResult]);
 
   const draw = useCallback((seconds: number, session: Session) => {
@@ -181,7 +196,7 @@ export function Playtest(props: Props) {
     context.fillStyle = "#0e0e10";
     context.fillRect(0, 0, layout.width, HEIGHT);
     for (let lane = 0; lane < layout.laneCount; lane += 1) {
-      const pressed = session.pressedLaneCounts[lane] > 0;
+      const pressed = session.pressedLaneCounts[lane] > 0 || seconds < session.autoLitUntil[lane];
       context.fillStyle = pressed ? "rgba(255, 143, 63, .12)" : lane % 2 ? "#18181b" : "#141416";
       context.fillRect(lane * layout.laneWidth, 0, layout.laneWidth, HEIGHT);
       context.strokeStyle = "#303036";
@@ -266,6 +281,7 @@ export function Playtest(props: Props) {
   const finishSession = useCallback(() => {
     const audio = props.audioRef.current;
     if (audio) audio.pause();
+    setResultAuto(sessionRef.current?.autoUsed ?? false);
     setCountdown("");
     setPhase("finished");
   }, [props.audioRef]);
@@ -314,6 +330,34 @@ export function Playtest(props: Props) {
       if (state?.status === "pending") finishNote(session, note, "miss");
       session.nextMissIndex += 1;
     }
+    // オートプレイ：タップ音は、プレビューと同じく音源の再生位置から先読みして予約する
+    // （叩いた瞬間に鳴らすと、出力の遅れの分だけ曲より遅れて聞こえる）。
+    const sounds = takeDueNotes(session.notes, session.nextAutoSoundIndex, audio.currentTime + AUTO_PLAY_SOUND_LOOKAHEAD_SECONDS);
+    session.nextAutoSoundIndex = sounds.next;
+    if (autoPlayRef.current) {
+      for (const note of sounds.due) {
+        if (session.states.get(note.id)?.status !== "pending" || note.startSeconds <= session.lastAutoSoundSeconds) continue;
+        const delaySeconds = note.startSeconds - audio.currentTime;
+        if (delaySeconds < -0.03) continue;
+        session.lastAutoSoundSeconds = note.startSeconds;
+        props.onHitSound(Math.max(0, delaySeconds));
+      }
+    }
+    // オートプレイ：判定ラインに来たノーツを PERFECT にする（見落としの MISS を付けた後なので、取り逃したものは叩かない）
+    const hits = takeDueNotes(session.notes, session.nextAutoJudgeIndex, seconds);
+    session.nextAutoJudgeIndex = hits.next;
+    if (autoPlayRef.current) {
+      for (const note of hits.due) {
+        if (session.states.get(note.id)?.status !== "pending") continue;
+        session.autoUsed = true;
+        session.autoLitUntil[note.lane] = Math.max(session.autoLitUntil[note.lane], note.endSeconds ?? note.startSeconds + 0.08);
+        if (note.kind === "tap") finishNote(session, note, "perfect", 0, true);
+        else {
+          session.states.set(note.id, { status: "holding", judge: "perfect", deltaSeconds: 0 });
+          session.holdingNotes.set(note.id, note);
+        }
+      }
+    }
     for (const note of session.holdingNotes.values()) {
       const state = session.states.get(note.id);
       if (state?.status === "holding" && note.successSeconds !== undefined && seconds >= note.successSeconds) {
@@ -329,7 +373,7 @@ export function Playtest(props: Props) {
       return;
     }
     animationFrameRef.current = window.requestAnimationFrame(animate);
-  }, [draw, finishNote, finishSession, props.audioRef, props.startSeconds]);
+  }, [draw, finishNote, finishSession, props]);
 
   const start = useCallback(async () => {
     const audio = props.audioRef.current;
@@ -366,6 +410,11 @@ export function Playtest(props: Props) {
         audioStarting: false,
         audioStartFailed: false,
         outputLatencySeconds: props.getOutputLatencySeconds(),
+        nextAutoJudgeIndex: 0,
+        nextAutoSoundIndex: 0,
+        lastAutoSoundSeconds: -Infinity,
+        autoLitUntil: Array(layout.laneCount).fill(-Infinity),
+        autoUsed: false,
       };
       sessionRef.current = session;
       setCounts({ perfect: 0, great: 0, miss: 0 });
@@ -420,6 +469,11 @@ export function Playtest(props: Props) {
           setAdjustMs((value) => clampPlaytestAdjustMs(value + (action === "playtestAdjustPlus" ? PLAYTEST_ADJUST_MS_STEP : -PLAYTEST_ADJUST_MS_STEP)));
           return;
         }
+        if (action === "playtestAuto") {
+          event.preventDefault();
+          if (!event.repeat) setAutoPlay((value) => !value);
+          return;
+        }
         if (action === "playtestExit") {
           event.preventDefault();
           props.onExit();
@@ -464,7 +518,7 @@ export function Playtest(props: Props) {
       if (!judge) return;
       if (candidate.note.kind === "tap") finishNote(session, candidate.note, judge, candidate.delta);
       else {
-        props.onHitSound();
+        props.onHitSound(0);
         session.states.set(candidate.note.id, { status: "holding", judge, deltaSeconds: candidate.delta });
         session.holdingNotes.set(candidate.note.id, candidate.note);
       }
@@ -510,7 +564,10 @@ export function Playtest(props: Props) {
         <div className="playtest-score"><span>SCORE</span><strong>{String(score).padStart(7, "0")}</strong></div>
         <div className="playtest-speed"><span>SPEED</span><strong>{speed}</strong><small>{keyText("playtestSpeedUp")} / {keyText("playtestSpeedDown")}</small></div>
         <div className="playtest-speed" title="ノーツが音より早く来るなら＋、遅く来るなら−"><span>音ズレ補正</span><strong>{adjustMs > 0 ? "+" : ""}{adjustMs}ms</strong><small>{keyText("playtestAdjustMinus")} / {keyText("playtestAdjustPlus")}</small></div>
-        <button onClick={props.onExit}>編集へ戻る <kbd>{keyText("playtestExit")}</kbd></button>
+        <div className="playtest-actions">
+          <button className={autoPlay ? "playtest-auto active" : "playtest-auto"} aria-pressed={autoPlay} onClick={(event) => { setAutoPlay((value) => !value); event.currentTarget.blur(); }} title="ノーツを自動で叩きます（スコアは参考）">オート {autoPlay ? "ON" : "OFF"} <kbd>{keyText("playtestAuto")}</kbd></button>
+          <button onClick={props.onExit}>編集へ戻る <kbd>{keyText("playtestExit")}</kbd></button>
+        </div>
       </header>
       <div className="playtest-stage">
         <canvas ref={canvasRef} width={layout.width} height={HEIGHT} style={{ aspectRatio: `${layout.width} / ${HEIGHT}` }} />
@@ -520,10 +577,11 @@ export function Playtest(props: Props) {
         {phase === "ready" || phase === "finished" ? (
           <div className="playtest-modal">
             <h2>{phase === "finished" ? "RESULT" : "READY"}</h2>
+            {phase === "finished" && resultAuto ? <small className="playtest-auto-note">オートプレイを使ったプレイです</small> : null}
             {phase === "finished" ? <>
               <strong className="result-score">{String(score).padStart(7, "0")}</strong>
               <dl><div><dt>PERFECT</dt><dd>{counts.perfect}</dd></div><div><dt>GREAT</dt><dd>{counts.great}</dd></div><div><dt>MISS</dt><dd>{counts.miss}</dd></div><div><dt>MAX COMBO</dt><dd>{maxCombo}</dd></div></dl>
-            </> : <p>{layout.labels.join("　")}<br />{keyText("playtestSpeedUp")} / {keyText("playtestSpeedDown")} で速度変更<br />{keyText("playtestAdjustMinus")} / {keyText("playtestAdjustPlus")} で音ズレ補正（ノーツが音より早いなら＋）</p>}
+            </> : <p>{layout.labels.join("　")}<br />{keyText("playtestSpeedUp")} / {keyText("playtestSpeedDown")} で速度変更<br />{keyText("playtestAdjustMinus")} / {keyText("playtestAdjustPlus")} で音ズレ補正（ノーツが音より早いなら＋）<br />{keyText("playtestAuto")} でオートプレイ（自動で叩く）</p>}
             <button className="primary" onClick={() => void start()} disabled={!playNotes.length}>{phase === "finished" ? "リトライ" : "スタート"} <kbd>{keyText("playtestStart")}</kbd></button>
             {!playNotes.length ? <small>カーソル位置以降にノーツがありません。</small> : null}
             {error ? <small>{error}</small> : null}

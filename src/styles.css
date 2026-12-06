@@ -354,7 +354,9 @@ input[type="range"]:disabled { opacity: .4; cursor: default; }
 .playtest-score strong { display: block; color: var(--accent); font: 700 28px var(--mono-font); letter-spacing: .06em; }
 .playtest-speed strong { display: inline-block; min-width: 32px; color: var(--long); font: 700 24px var(--mono-font); }
 .playtest-speed small { display: block; color: var(--muted); font-size: 9px; }
-.playtest-header > button { justify-self: end; }
+.playtest-actions { justify-self: end; display: flex; gap: 8px; }
+.playtest-auto.active { border-color: var(--accent); color: var(--accent); }
+.playtest-auto-note { display: block; margin: -4px 0 8px; color: var(--accent); font-weight: 700; }
 .playtest-header kbd { margin-left: 6px; padding: 2px 5px; border: 1px solid var(--line-strong); border-radius: 4px; color: var(--text-2); background: var(--panel); font: 10px ui-monospace, monospace; }
 .playtest-stage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
 .playtest-stage canvas { width: auto; max-width: calc(100vw - 32px); height: min(720px, calc(100vh - 96px)); border-inline: 1px solid #3a3a41; box-shadow: 0 0 60px rgb(0 0 0 / 50%); }
