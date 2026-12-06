@@ -31,6 +31,19 @@ import { FOLDER_ENTRY_LIMIT, confirmDialog, isDesktopApp, listFolder, onOpenRequ
 
 const CLAP_VOLUME_STORAGE_KEY = "open-chart-editor:clap-volume";
 const TAP_SOUND_ENABLED_STORAGE_KEY = "open-chart-editor:tap-sound-enabled";
+const MUSIC_VOLUME_STORAGE_KEY = "open-chart-editor:music-volume";
+
+/** 保存した音量（0〜100）を読む。なければ・壊れていれば fallback。 */
+function loadVolume(key: string, fallback: number): number {
+  try {
+    const saved = window.localStorage.getItem(key);
+    if (saved === null) return fallback;
+    const value = Number(saved);
+    return Number.isFinite(value) && value >= 0 && value <= 100 ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
 const AUTO_SCROLL_ENABLED_STORAGE_KEY = "open-chart-editor:auto-scroll-enabled";
 const NOTE_SKIN_STORAGE_KEY = "open-chart-editor:note-skin";
 const NOTE_COLORS_STORAGE_KEY = "open-chart-editor:note-colors";
@@ -103,12 +116,11 @@ export default function App() {
   const [keyConfigOpen, setKeyConfigOpen] = useState(false);
   const [licensesOpen, setLicensesOpen] = useState(false);
   const [importing, setImporting] = useState<{ fileName: string; file: ImportedFile } | null>(null);
-  const [clapVolume, setClapVolume] = useState(() => {
-    const saved = window.localStorage.getItem(CLAP_VOLUME_STORAGE_KEY);
-    if (saved === null) return 80;
-    const value = Number(saved);
-    return Number.isFinite(value) && value >= 0 && value <= 100 ? value : 80;
-  });
+  const [clapVolume, setClapVolume] = useState(() => loadVolume(CLAP_VOLUME_STORAGE_KEY, 80));
+  // 曲の音量（タップ音とは別）。曲を下げてタップ音だけを聞きたいときに使う。
+  const [musicVolume, setMusicVolume] = useState(() => loadVolume(MUSIC_VOLUME_STORAGE_KEY, 100));
+  const musicVolumeRef = useRef(musicVolume);
+  musicVolumeRef.current = musicVolume;
   const [tapSoundEnabled, setTapSoundEnabled] = useState(() => window.localStorage.getItem(TAP_SOUND_ENABLED_STORAGE_KEY) !== "false");
   const [autoScrollEnabled, setAutoScrollEnabled] = useState(() => window.localStorage.getItem(AUTO_SCROLL_ENABLED_STORAGE_KEY) !== "false");
   const [noteSkin, setNoteSkin] = useState<NoteSkin>(() => { try { return parseNoteSkin(window.localStorage.getItem(NOTE_SKIN_STORAGE_KEY)); } catch { return parseNoteSkin(null); } });
@@ -127,6 +139,7 @@ export default function App() {
   const shiftAnchorRef = useRef<number | undefined>(undefined);
   const tapAudioContextRef = useRef<AudioContext | undefined>(undefined);
   const musicAudioSourceRef = useRef<MediaElementAudioSourceNode | undefined>(undefined);
+  const musicGainRef = useRef<GainNode | undefined>(undefined);
   const tapSoundBufferRef = useRef<AudioBuffer | undefined>(undefined);
   const tapSoundAttackOffsetRef = useRef(0);
   const tapSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
@@ -249,6 +262,11 @@ ${errorMessage(reason)}
   }, []);
 
   useEffect(() => { window.localStorage.setItem(CLAP_VOLUME_STORAGE_KEY, String(clapVolume)); }, [clapVolume]);
+  useEffect(() => {
+    try { window.localStorage.setItem(MUSIC_VOLUME_STORAGE_KEY, String(musicVolume)); } catch { /* 保存できなくても今は効く */ }
+    const gain = musicGainRef.current;
+    if (gain) gain.gain.setTargetAtTime(musicVolume / 100, gain.context.currentTime, 0.015);
+  }, [musicVolume]);
   useEffect(() => { window.localStorage.setItem(TAP_SOUND_ENABLED_STORAGE_KEY, String(tapSoundEnabled)); }, [tapSoundEnabled]);
   useEffect(() => { window.localStorage.setItem(AUTO_SCROLL_ENABLED_STORAGE_KEY, String(autoScrollEnabled)); }, [autoScrollEnabled]);
   useEffect(() => { try { window.localStorage.setItem(NOTE_SKIN_STORAGE_KEY, noteSkin); } catch { /* 保存できなくても今の表示には効く */ } }, [noteSkin]);
@@ -265,8 +283,11 @@ ${errorMessage(reason)}
     if (!audio) throw new Error("楽曲プレビューの音声要素がありません。");
     if (!musicAudioSourceRef.current) {
       const musicSource = context.createMediaElementSource(audio);
-      musicSource.connect(context.destination);
+      const musicGain = context.createGain();
+      musicGain.gain.value = musicVolumeRef.current / 100;
+      musicSource.connect(musicGain).connect(context.destination);
       musicAudioSourceRef.current = musicSource;
+      musicGainRef.current = musicGain;
     }
     if (!tapSoundBufferRef.current) {
       const response = await fetch("./assets/sfx/acoustic-side-stick-82280-hq.mp3");
@@ -1163,6 +1184,8 @@ ${errorMessage(reason)}
             onToggleTapSound={toggleTapSound}
             volume={clapVolume}
             onVolume={setClapVolume}
+            musicVolume={musicVolume}
+            onMusicVolume={setMusicVolume}
             keyHints={{ playPause: keyHint("playPause"), tapSound: keyHint("tapSound") }}
           />
           <footer className="statusbar"><span className="status-message">{error ? <strong className="error">{error}</strong> : status}</span><span className="status-counts mono">ノーツ {notes.length}<span className="sep">·</span>選択 {selectedCount}</span></footer>
@@ -1229,6 +1252,10 @@ ${errorMessage(reason)}
           return context ? (context.outputLatency || 0) + (context.baseLatency || 0) : 0;
         }}
         onHitSound={playTapSound}
+        musicVolume={musicVolume}
+        onMusicVolume={setMusicVolume}
+        tapVolume={tapSoundEnabled ? clapVolume : 0}
+        onTapVolume={(value) => { setClapVolume(value); if (value > 0) setTapSoundEnabled(true); }}
         onExit={() => {
           const audio = audioRef.current;
           if (audio) {

@@ -26,6 +26,8 @@ export function TransportBar(props: {
   onToggleTapSound: () => void;
   volume: number;
   onVolume: (value: number) => void;
+  musicVolume: number;
+  onMusicVolume: (value: number) => void;
   /** ツールチップに出すキーの名前（キー設定から）。 */
   keyHints: { playPause: string; tapSound: string };
 }) {
@@ -45,6 +47,11 @@ export function TransportBar(props: {
       <div className="cursor-readout mono" title="カーソル位置と今のグリッド"><span className="readout-label">カーソル</span><strong>{props.cursorSeconds.toFixed(3)}s</strong><span className="readout-sub">{props.gridLabel}</span></div>
       <div className="transport-divider" />
       <button className={`icon-toggle ${props.autoScroll ? "on" : ""}`} aria-pressed={props.autoScroll} onClick={props.onToggleAutoScroll} title="再生中にタイムラインを追従させる"><FollowIcon />追従</button>
+      <div className={`tap-control music-control ${props.musicVolume > 0 ? "on" : ""}`} title={`曲の音量 ${props.musicVolume}%（タップ音とは別）`}>
+        <span className="readout-label">曲</span>
+        <input className="volume" style={{ "--progress": `${props.musicVolume}%` } as React.CSSProperties} aria-label="曲の音量" type="range" min="0" max="100" step="1" value={props.musicVolume} onChange={(event) => props.onMusicVolume(Number(event.target.value))} />
+        <output className="mono">{props.musicVolume}</output>
+      </div>
       <div className={`tap-control ${props.tapSound ? "on" : ""}`}>
         <button className={`icon-toggle ${props.tapSound ? "on" : ""}`} aria-pressed={props.tapSound} onClick={props.onToggleTapSound} title={`タップ音 ON/OFF（${props.keyHints.tapSound}）`}><SpeakerIcon muted={!props.tapSound} />タップ音</button>
         <input className="volume" style={{ "--progress": `${props.volume}%` } as React.CSSProperties} aria-label="タップ音量" type="range" min="0" max="100" step="1" value={props.volume} onChange={(event) => props.onVolume(Number(event.target.value))} disabled={!props.tapSound} title={`タップ音量 ${props.volume}%`} />

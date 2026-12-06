@@ -354,7 +354,10 @@ input[type="range"]:disabled { opacity: .4; cursor: default; }
 .playtest-score strong { display: block; color: var(--accent); font: 700 28px var(--mono-font); letter-spacing: .06em; }
 .playtest-speed strong { display: inline-block; min-width: 32px; color: var(--long); font: 700 24px var(--mono-font); }
 .playtest-speed small { display: block; color: var(--muted); font-size: 9px; }
-.playtest-actions { justify-self: end; display: flex; gap: 8px; }
+.playtest-actions { justify-self: end; display: flex; align-items: center; gap: 8px; }
+.playtest-volume { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 700; }
+.playtest-volume input { width: 72px; }
+.playtest-volume output { min-width: 22px; color: var(--text-2); font-size: 11px; text-align: right; }
 .playtest-auto.active { border-color: var(--accent); color: var(--accent); }
 .playtest-auto-note { display: block; margin: -4px 0 8px; color: var(--accent); font-weight: 700; }
 .playtest-header kbd { margin-left: 6px; padding: 2px 5px; border: 1px solid var(--line-strong); border-radius: 4px; color: var(--text-2); background: var(--panel); font: 10px ui-monospace, monospace; }
@@ -381,7 +384,7 @@ input[type="range"]:disabled { opacity: .4; cursor: default; }
 .playtest-modal dl div { display: flex; justify-content: space-between; padding: 5px 18px; border-bottom: 1px solid var(--line); }
 .playtest-modal dt { color: var(--muted); font-size: 11px; font-weight: 800; }
 .playtest-modal dd { margin: 0; color: var(--text); font: 700 13px ui-monospace, monospace; }
-@media (max-width: 1300px) { .tap-control .volume, .tap-control output { display: none; } .seg.compact > button { min-width: 26px; } }
+@media (max-width: 1300px) { .tap-control:not(.music-control) .volume, .tap-control:not(.music-control) output { display: none; } .music-control .volume { width: 56px; } .seg.compact > button { min-width: 26px; } }
 
 .chart-recovery { padding: 24px; overflow-wrap: anywhere; }
 .chart-recovery p { max-width: 720px; line-height: 1.7; }

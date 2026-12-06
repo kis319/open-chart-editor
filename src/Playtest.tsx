@@ -97,6 +97,11 @@ interface Props {
   getOutputLatencySeconds: () => number;
   /** タップ音を鳴らす。delaySeconds は音源の再生位置から見て何秒後に鳴らすか（0 は今すぐ）。 */
   onHitSound: (delaySeconds: number) => void;
+  /** 曲とタップ音の音量（0〜100）。エディタの再生バーと同じ設定。 */
+  musicVolume: number;
+  onMusicVolume: (value: number) => void;
+  tapVolume: number;
+  onTapVolume: (value: number) => void;
   onExit: () => void;
 }
 
@@ -565,6 +570,8 @@ export function Playtest(props: Props) {
         <div className="playtest-speed"><span>SPEED</span><strong>{speed}</strong><small>{keyText("playtestSpeedUp")} / {keyText("playtestSpeedDown")}</small></div>
         <div className="playtest-speed" title="ノーツが音より早く来るなら＋、遅く来るなら−"><span>音ズレ補正</span><strong>{adjustMs > 0 ? "+" : ""}{adjustMs}ms</strong><small>{keyText("playtestAdjustMinus")} / {keyText("playtestAdjustPlus")}</small></div>
         <div className="playtest-actions">
+          <label className="playtest-volume" title="曲の音量（タップ音とは別）"><span>曲</span><input type="range" min="0" max="100" step="1" value={props.musicVolume} style={{ "--progress": `${props.musicVolume}%` } as React.CSSProperties} onChange={(event) => props.onMusicVolume(Number(event.target.value))} onKeyDown={(event) => event.preventDefault()} /><output className="mono">{props.musicVolume}</output></label>
+          <label className="playtest-volume" title="タップ音の音量"><span>タップ音</span><input type="range" min="0" max="100" step="1" value={props.tapVolume} style={{ "--progress": `${props.tapVolume}%` } as React.CSSProperties} onChange={(event) => props.onTapVolume(Number(event.target.value))} onKeyDown={(event) => event.preventDefault()} /><output className="mono">{props.tapVolume}</output></label>
           <button className={autoPlay ? "playtest-auto active" : "playtest-auto"} aria-pressed={autoPlay} onClick={(event) => { setAutoPlay((value) => !value); event.currentTarget.blur(); }} title="ノーツを自動で叩きます（スコアは参考）">オート {autoPlay ? "ON" : "OFF"} <kbd>{keyText("playtestAuto")}</kbd></button>
           <button onClick={props.onExit}>編集へ戻る <kbd>{keyText("playtestExit")}</kbd></button>
         </div>
